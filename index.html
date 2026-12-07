@@ -54,6 +54,13 @@
   .ab-botoes .btn { width:min(320px, 100%); font-size:16px; padding:14px 20px; }
   .ab-rodape { margin-top:18px; font-size:11px; opacity:.7; }
   .botoes .btn { white-space:nowrap; }
+  .pino-lazer { display:flex; align-items:center; gap:6px; cursor:pointer; }
+  .pino-lazer .num { width:26px; height:26px; flex:none; border-radius:50%; background:#5b2b26; color:#fff; border:2px solid #fff;
+    font:700 12px Montserrat, sans-serif; display:flex; align-items:center; justify-content:center; box-shadow:0 2px 6px #0007; }
+  .pino-lazer .etq { display:none; background:rgba(22,32,24,.88); color:#fff; padding:5px 11px; border-radius:14px;
+    font:600 12px Figtree, sans-serif; white-space:nowrap; box-shadow:0 2px 8px #0006; }
+  .pino-lazer.destaque .etq, .zoom-perto .pino-lazer .etq { display:block; }
+  .pino-lazer:hover .etq { display:block; background:#1babe3; }
   @media (max-width:600px) { .botoes { gap:6px; } .botoes .btn { padding:11px 13px; font-size:13px; } .legenda { bottom:140px; } .card { right:12px; left:12px; width:auto; bottom:80px; } }
 </style>
 </head>
@@ -119,7 +126,6 @@
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <script src="lotes.js"></script>
 <script src="lazer.js"></script>
-<script src="arvores.js"></script>
 <script>
 const WHATS = '5563984606653';
 const CORES = { disponivel:'#2ecc71', reservado:'#f1c40f', vendido:'#e74c3c' };
@@ -169,40 +175,22 @@ mapa.on('load', () => {
       mapa.addLayer({ id:'planta' + i, type:'raster', source:'planta' + i, paint:{ 'raster-fade-duration':0, 'raster-resampling':'linear' } });
     });
   }
-  if (typeof ARVORES !== 'undefined') {
-    mapa.addSource('arvores', { type:'geojson', data:ARVORES });
-    mapa.addLayer({ id:'arvores', type:'fill-extrusion', source:'arvores', minzoom:15, paint:{
-      'fill-extrusion-color':['get','c'], 'fill-extrusion-height':['get','h'], 'fill-extrusion-base':['get','b'],
-      'fill-extrusion-opacity':0.95, 'fill-extrusion-vertical-gradient':true } });
-  }
-  mapa.addSource('lotes', { type:'geojson', data:dados });
-  const sel = ['boolean', ['feature-state','sel'], false];
-  mapa.addLayer({ id:'lotes-fill', type:'fill', source:'lotes', paint:{
-    'fill-color':['case', sel, '#1babe3', ['match', ['get','status'], 'vendido', CORES.vendido, 'reservado', CORES.reservado, '#ffffff']],
-    'fill-opacity':['case', sel, 0.55, ['match', ['get','status'], 'disponivel', 0.01, 0.55]] } });
-  mapa.addLayer({ id:'lotes-borda', type:'line', source:'lotes', paint:{
-    'line-color':'#1babe3', 'line-width':3, 'line-opacity':['case', sel, 1, 0] } });
   if (typeof LAZER_PONTOS !== 'undefined') {
-    mapa.addSource('lazer-pontos', { type:'geojson', data:LAZER_PONTOS });
-    mapa.addLayer({ id:'lazer-pin', type:'circle', source:'lazer-pontos', paint:{
-      'circle-radius':['interpolate', ['linear'], ['zoom'], 15, 8, 18, 14], 'circle-color':'#5b2b26',
-      'circle-stroke-color':'#ffffff', 'circle-stroke-width':2, 'circle-pitch-alignment':'viewport' } });
-    mapa.addLayer({ id:'lazer-num', type:'symbol', source:'lazer-pontos',
-      layout:{ 'text-field':['to-string', ['get','numero']], 'text-size':['interpolate', ['linear'], ['zoom'], 15, 10, 18, 14],
-        'text-font':['Open Sans Semibold'], 'text-allow-overlap':true },
-      paint:{ 'text-color':'#ffffff' } });
-    mapa.addLayer({ id:'lazer-nome', type:'symbol', source:'lazer-pontos', minzoom:17.3,
-      layout:{ 'text-field':['get','nome'], 'text-size':12, 'text-font':['Open Sans Semibold'], 'text-offset':[0,1.5], 'text-anchor':'top', 'text-max-width':9 },
-      paint:{ 'text-color':'#ffffff', 'text-halo-color':'#0d0d0d', 'text-halo-width':1.5 } });
-    mapa.on('click', 'lazer-pin', e => { e.originalEvent.cancelBubble = true; pararPasseio(); const p = e.features[0];
-      irLazer(p.properties.nome, p.geometry.coordinates); });
-    mapa.on('mouseenter', 'lazer-pin', () => mapa.getCanvas().style.cursor = 'pointer');
-    mapa.on('mouseleave', 'lazer-pin', () => mapa.getCanvas().style.cursor = '');
+    // Etiquetas do lazer (número da planta + nome), como marcadores HTML
+    const DESTAQUES = [3, 6, 10];
+    window.pinosLazer = LAZER_PONTOS.features.map(f => {
+      const p = f.properties, el = document.createElement('div');
+      el.className = 'pino-lazer' + (DESTAQUES.includes(p.numero) ? ' destaque' : '');
+      el.innerHTML = '<span class="num">' + p.numero + '</span><span class="etq">' + p.nome + '</span>';
+      el.addEventListener('click', ev => { ev.stopPropagation(); pararPasseio(); pararCaminhada(); irLazer(p.nome, f.geometry.coordinates); });
+      return new maplibregl.Marker({ element:el, anchor:'left', offset:[-14, 0] }).setLngLat(f.geometry.coordinates).addTo(mapa);
+    });
+    const ajustarEtiquetas = () => document.body.classList.toggle('zoom-perto', mapa.getZoom() >= 18);
+    mapa.on('zoom', ajustarEtiquetas); ajustarEtiquetas();
   }
   mapa.fitBounds(limites(dados.features), { padding:50, pitch:50, bearing:-8, duration:0 });
 
   mapa.on('click', 'lotes-fill', e => {
-    if (mapa.queryRenderedFeatures(e.point, { layers:['lazer-pin'] }).length) return;
     pararPasseio(); abrirLote(e.features[0].id, false); });
   mapa.on('mouseenter', 'lotes-fill', () => mapa.getCanvas().style.cursor = 'pointer');
   mapa.on('mouseleave', 'lotes-fill', () => mapa.getCanvas().style.cursor = '');
