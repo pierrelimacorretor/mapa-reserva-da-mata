@@ -31,6 +31,12 @@
   .selo { display:inline-block; margin-top:8px; padding:3px 10px; border-radius:20px; font-size:12px; font-weight:600; color:#fff; }
   .aviso { position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); z-index:5; background:#000c; padding:16px 20px; border-radius:12px; text-align:center; display:none; }
   .rodape { position:absolute; right:12px; bottom:4px; z-index:4; font-size:10px; opacity:.7; }
+  .painel { position:absolute; top:64px; right:12px; bottom:84px; z-index:7; width:min(300px, calc(100% - 24px)); background:#fff; color:var(--preto);
+            border-radius:14px; padding:16px; box-shadow:0 8px 30px #0006; display:none; overflow:auto; }
+  .painel h3 { font-family:'Montserrat'; font-size:18px; } .painel .sub { font-size:13px; color:#666; margin:2px 0 10px; }
+  .painel ul { list-style:none; } .painel li { padding:10px 8px; border-bottom:1px solid #eee; cursor:pointer; font-size:14px; }
+  .painel li:hover { background:#e8f7fd; } .painel li::before { content:'●'; color:var(--azul); margin-right:8px; font-size:10px; }
+  .painel .fechar { position:absolute; top:8px; right:12px; background:none; border:0; font-size:22px; cursor:pointer; color:#555; }
   @media (max-width:600px) { .legenda { bottom:140px; } .card { right:12px; left:12px; width:auto; bottom:80px; } }
 </style>
 </head>
@@ -50,6 +56,7 @@
 
 <div class="card" id="card">
   <button class="fechar" onclick="fecharCard()">×</button>
+  <img id="c-foto" alt="" style="display:none; width:100%; height:150px; object-fit:cover; border-radius:10px; margin-bottom:10px">
   <h2 id="c-titulo">Lote</h2>
   <p id="c-area"></p>
   <span class="selo" id="c-status"></span>
@@ -57,8 +64,16 @@
 </div>
 
 <div class="botoes">
-  <button class="btn btn-azul" id="b-passeio" onclick="alternarPasseio()">▶ Passeio pelos lotes</button>
+  <button class="btn btn-azul" id="b-passeio" onclick="alternarPasseio()">▶ Passeio</button>
+  <button class="btn btn-escuro" onclick="abrirLazer()">✿ Lazer</button>
   <a class="btn btn-escuro" id="b-whats" target="_blank" rel="noopener" style="text-decoration:none">Falar com a F5</a>
+</div>
+
+<div class="painel" id="painel">
+  <button class="fechar" onclick="fecharLazer()">×</button>
+  <h3>Área de lazer</h3>
+  <p class="sub">A sensação de férias, todos os dias</p>
+  <ul id="lista-lazer"></ul>
 </div>
 
 <div class="aviso" id="aviso">Os lotes ainda não foram carregados.</div>
@@ -66,6 +81,7 @@
 
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <script src="lotes.js"></script>
+<script src="lazer.js"></script>
 <script>
 const WHATS = '5563984606653';
 const CORES = { disponivel:'#2ecc71', reservado:'#f1c40f', vendido:'#e74c3c' };
@@ -112,6 +128,13 @@ mapa.on('load', () => {
     mapa.addLayer({ id:'perimetro', type:'line', source:'contexto', filter:['==', ['get','tipo'], 'perimetro'],
       paint:{ 'line-color':'#1babe3', 'line-width':4 } });
   }
+  if (typeof LAZER_AREAS !== 'undefined') {
+    mapa.addSource('lazer-areas', { type:'geojson', data:LAZER_AREAS });
+    mapa.addLayer({ id:'lazer-fill', type:'fill', source:'lazer-areas', paint:{
+      'fill-color':['match', ['get','tipo'], 'mata', '#1e8449', '#c0843f'], 'fill-opacity':0.25 } });
+    mapa.addLayer({ id:'lazer-borda', type:'line', source:'lazer-areas', paint:{
+      'line-color':['match', ['get','tipo'], 'mata', '#58d68d', '#f0b27a'], 'line-width':2, 'line-dasharray':[2,1] } });
+  }
   mapa.addSource('lotes', { type:'geojson', data:dados });
   mapa.addLayer({ id:'lotes-fill', type:'fill', source:'lotes', paint:{
     'fill-color':['match', ['get','status'], 'vendido', CORES.vendido, 'reservado', CORES.reservado, CORES.disponivel],
@@ -122,6 +145,17 @@ mapa.on('load', () => {
   mapa.addLayer({ id:'lotes-num', type:'symbol', source:'lotes', minzoom:17,
     layout:{ 'text-field':['to-string', ['get','numero']], 'text-size':11, 'text-font':['Open Sans Semibold'] },
     paint:{ 'text-color':'#fff', 'text-halo-color':'#000', 'text-halo-width':1 } });
+  if (typeof LAZER_PONTOS !== 'undefined') {
+    mapa.addSource('lazer-pontos', { type:'geojson', data:LAZER_PONTOS });
+    mapa.addLayer({ id:'lazer-pin', type:'circle', source:'lazer-pontos', paint:{
+      'circle-radius':7, 'circle-color':'#1babe3', 'circle-stroke-color':'#fff', 'circle-stroke-width':2 } });
+    mapa.addLayer({ id:'lazer-nome', type:'symbol', source:'lazer-pontos', minzoom:15.5,
+      layout:{ 'text-field':['get','nome'], 'text-size':12, 'text-font':['Open Sans Semibold'], 'text-offset':[0,-1.4], 'text-anchor':'bottom' },
+      paint:{ 'text-color':'#fff', 'text-halo-color':'#0d0d0d', 'text-halo-width':1.5 } });
+    mapa.on('click', 'lazer-pin', e => { pararPasseio(); irLazer(e.features[0].properties.nome, e.features[0].geometry.coordinates); });
+    mapa.on('mouseenter', 'lazer-pin', () => mapa.getCanvas().style.cursor = 'pointer');
+    mapa.on('mouseleave', 'lazer-pin', () => mapa.getCanvas().style.cursor = '');
+  }
   mapa.fitBounds(limites(dados.features), { padding:60, pitch:45, duration:0 });
 
   mapa.on('click', 'lotes-fill', e => { pararPasseio(); abrirLote(e.features[0].id, false); });
@@ -139,7 +173,8 @@ function abrirLote(id, voar) {
   document.getElementById('c-area').textContent = p.area ? `${p.area} m²` : '';
   const s = document.getElementById('c-status');
   s.textContent = NOMES[p.status]; s.style.background = CORES[p.status];
-  const w = document.getElementById('c-whats');
+  document.getElementById('c-foto').style.display = 'none';
+  const w = document.getElementById('c-whats'); textoWhatsLote(); fecharLazer();
   w.style.display = p.status === 'vendido' ? 'none' : 'block';
   w.href = linkWhats(`Olá! Vi o mapa do Reserva da Mata e tenho interesse no ${nome}.`);
   document.getElementById('card').style.display = 'block';
@@ -151,19 +186,44 @@ function fecharCard() {
   selId = null;
 }
 
-// Passeio: voa pelos lotes disponíveis, um a um
+// Lazer: lista, voo até o ponto e cartão
+const LISTA = (typeof LAZER_LISTA !== 'undefined') ? LAZER_LISTA : [];
+const ul = document.getElementById('lista-lazer');
+LISTA.forEach(i => { const li = document.createElement('li'); li.textContent = i.nome;
+  li.onclick = () => { pararPasseio(); fecharLazer();irLazer(i.nome, i.ponto); }; ul.appendChild(li); });
+function abrirLazer() { fecharCard(); document.getElementById('painel').style.display = 'block'; }
+function fecharLazer() { document.getElementById('painel').style.display = 'none'; }
+function irLazer(nome, ponto) {
+  if (selId !== null) mapa.setFeatureState({ source:'lotes', id:selId }, { sel:false });
+  selId = null;
+  document.getElementById('c-titulo').textContent = nome;
+  document.getElementById('c-area').textContent = 'Área de lazer do Reserva da Mata';
+  const item = LISTA.find(i => i.nome === nome), foto = document.getElementById('c-foto');
+  if (item && item.foto) { foto.src = item.foto; foto.style.display = 'block'; } else foto.style.display = 'none';
+  const s = document.getElementById('c-status'); s.textContent = 'Lazer'; s.style.background = '#1babe3';
+  const w = document.getElementById('c-whats'); w.style.display = 'block'; w.textContent = 'Quero conhecer o Reserva da Mata';
+  w.href = linkWhats(`Olá! Vi o mapa do Reserva da Mata e quero saber mais sobre o lazer (${nome}).`);
+  document.getElementById('card').style.display = 'block';
+  mapa.flyTo({ center:ponto, zoom:17.6, pitch:60, bearing:(mapa.getBearing() + 30) % 360, duration:2400, essential:true });
+}
+const textoWhatsLote = () => { document.getElementById('c-whats').textContent = 'Tenho interesse neste lote'; };
+
+// Passeio: primeiro a área de lazer, depois os lotes disponíveis
 let passeio = null, fila = [], pos = 0;
 function alternarPasseio() { passeio ? pararPasseio() : iniciarPasseio(); }
 function iniciarPasseio() {
-  fila = dados.features.filter(f => f.properties.status !== 'vendido').map(f => f.id);
-  if (!fila.length) return;
-  document.getElementById('b-passeio').textContent = '■ Parar passeio';
-  const passo = () => { abrirLote(fila[pos % fila.length], true); pos++; };
-  passo(); passeio = setInterval(passo, 4000);
+  fecharLazer();
+  const pinos = (typeof LAZER_PONTOS !== 'undefined') ? LAZER_PONTOS.features.map(f => ({ lazer:f })) : [];
+  fila = pinos.concat(dados.features.filter(f => f.properties.status !== 'vendido').map(f => ({ lote:f.id })));
+  if (!fila.length) return; pos = 0;
+  document.getElementById('b-passeio').textContent = '■ Parar';
+  const passo = () => { const p = fila[pos % fila.length]; pos++;
+    if (p.lazer) irLazer(p.lazer.properties.nome, p.lazer.geometry.coordinates); else abrirLote(p.lote, true); };
+  passo(); passeio = setInterval(passo, 4500);
 }
 function pararPasseio() {
   clearInterval(passeio); passeio = null;
-  document.getElementById('b-passeio').textContent = '▶ Passeio pelos lotes';
+  document.getElementById('b-passeio').textContent = '▶ Passeio';
 }
 </script>
 </body>
