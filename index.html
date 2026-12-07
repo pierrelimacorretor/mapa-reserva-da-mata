@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>Reserva da Mata · Mapa dos lotes · F5 Imóveis</title>
+<link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@600;800&family=Figtree:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  :root { --azul:#1babe3; --preto:#0d0d0d; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  html, body, #mapa { height:100%; }
+  body { font-family:'Figtree', sans-serif; background:var(--preto); color:#fff; }
+  .topo { position:absolute; top:0; left:0; right:0; z-index:5; display:flex; align-items:center; justify-content:space-between;
+          padding:12px 16px; background:linear-gradient(#000d, #0000); }
+  .logo { font-family:'Montserrat'; font-weight:800; font-size:22px; letter-spacing:.5px; }
+  .logo .f { color:var(--azul); } .logo small { font-size:11px; font-weight:600; display:block; letter-spacing:3px; margin-top:-4px; }
+  .titulo { text-align:right; font-family:'Montserrat'; font-weight:600; font-size:13px; line-height:1.3; }
+  .titulo span { display:block; font-family:'Figtree'; font-weight:400; opacity:.8; font-size:12px; }
+  .botoes { position:absolute; left:50%; transform:translateX(-50%); bottom:20px; z-index:5; display:flex; gap:8px; }
+  .btn { border:0; border-radius:30px; padding:12px 20px; font:600 14px 'Figtree'; cursor:pointer; }
+  .btn-azul { background:var(--azul); color:#fff; } .btn-escuro { background:#000c; color:#fff; border:1px solid #fff4; }
+  .btn-whats { background:#25d366; color:#fff; text-decoration:none; display:block; text-align:center; margin-top:12px; }
+  .legenda { position:absolute; left:12px; bottom:84px; z-index:5; background:#000b; border-radius:10px; padding:8px 12px; font-size:12px; }
+  .legenda i { display:inline-block; width:10px; height:10px; border-radius:2px; margin:0 5px 0 0; vertical-align:middle; }
+  .legenda div + div { margin-top:4px; }
+  .card { position:absolute; right:12px; bottom:84px; z-index:6; width:min(320px, calc(100% - 24px)); background:#fff; color:var(--preto);
+          border-radius:14px; padding:16px; box-shadow:0 8px 30px #0006; display:none; }
+  .card h2 { font-family:'Montserrat'; font-size:20px; } .card p { margin-top:4px; font-size:14px; }
+  .card .fechar { position:absolute; top:8px; right:12px; background:none; border:0; font-size:22px; cursor:pointer; color:#555; }
+  .selo { display:inline-block; margin-top:8px; padding:3px 10px; border-radius:20px; font-size:12px; font-weight:600; color:#fff; }
+  .aviso { position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); z-index:5; background:#000c; padding:16px 20px; border-radius:12px; text-align:center; display:none; }
+  .rodape { position:absolute; right:12px; bottom:4px; z-index:4; font-size:10px; opacity:.7; }
+  @media (max-width:600px) { .legenda { bottom:140px; } .card { right:12px; left:12px; width:auto; bottom:80px; } }
+</style>
+</head>
+<body>
+<div id="mapa"></div>
+
+<div class="topo">
+  <div class="logo"><span class="f">F</span>5<small>IMÓVEIS</small></div>
+  <div class="titulo">Reserva da Mata<span>Costa Dourada · Palmas-TO</span></div>
+</div>
+
+<div class="legenda">
+  <div><i style="background:#2ecc71"></i>Disponível</div>
+  <div><i style="background:#f1c40f"></i>Reservado</div>
+  <div><i style="background:#e74c3c"></i>Vendido</div>
+</div>
+
+<div class="card" id="card">
+  <button class="fechar" onclick="fecharCard()">×</button>
+  <h2 id="c-titulo">Lote</h2>
+  <p id="c-area"></p>
+  <span class="selo" id="c-status"></span>
+  <a class="btn btn-whats" id="c-whats" target="_blank" rel="noopener">Tenho interesse neste lote</a>
+</div>
+
+<div class="botoes">
+  <button class="btn btn-azul" id="b-passeio" onclick="alternarPasseio()">▶ Passeio pelos lotes</button>
+  <a class="btn btn-escuro" id="b-whats" target="_blank" rel="noopener" style="text-decoration:none">Falar com a F5</a>
+</div>
+
+<div class="aviso" id="aviso">Os lotes ainda não foram carregados.</div>
+<div class="rodape">F5 Imóveis · CRECI J-5434 · (63) 98460-6653</div>
+
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script src="lotes.js"></script>
+<script>
+const WHATS = '5563984606653';
+const CORES = { disponivel:'#2ecc71', reservado:'#f1c40f', vendido:'#e74c3c' };
+const NOMES = { disponivel:'Disponível', reservado:'Reservado', vendido:'Vendido' };
+const linkWhats = msg => `https://wa.me/${WHATS}?text=${encodeURIComponent(msg)}`;
+document.getElementById('b-whats').href = linkWhats('Olá! Vi o mapa do Reserva da Mata e quero saber mais sobre os lotes.');
+
+const dados = (typeof LOTES !== 'undefined') ? LOTES : { type:'FeatureCollection', features:[] };
+dados.features.forEach((f, i) => {
+  f.id = i;
+  const st = String(f.properties.status || 'disponivel').toLowerCase();
+  f.properties.status = CORES[st] ? st : 'disponivel';
+});
+
+const mapa = new maplibregl.Map({
+  container:'mapa',
+  style:{ version:8,
+    glyphs:'https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf',
+    sources:{ sat:{ type:'raster', tileSize:256, maxzoom:17,
+      tiles:['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
+      attribution:'Imagem © Esri' } },
+    layers:[{ id:'sat', type:'raster', source:'sat' }] },
+  center:[-48.358, -10.138], zoom:15, pitch:45, attributionControl:{ compact:true }
+});
+mapa.addControl(new maplibregl.NavigationControl({ visualizePitch:true }), 'top-right');
+
+function limites(features) {
+  const b = new maplibregl.LngLatBounds();
+  features.forEach(f => {
+    const g = f.geometry, polys = g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : [];
+    polys.forEach(p => p[0].forEach(c => b.extend(c)));
+    if (g.type === 'Point') b.extend(g.coordinates);
+  });
+  return b;
+}
+const centro = f => limites([f]).getCenter();
+
+mapa.on('load', () => {
+  if (!dados.features.length) { document.getElementById('aviso').style.display = 'block'; return; }
+  if (typeof CONTEXTO !== 'undefined') {
+    mapa.addSource('contexto', { type:'geojson', data:CONTEXTO });
+    mapa.addLayer({ id:'linhas', type:'line', source:'contexto', filter:['==', ['get','tipo'], 'linha'],
+      paint:{ 'line-color':'#ffffff', 'line-width':1, 'line-opacity':0.6 } });
+    mapa.addLayer({ id:'perimetro', type:'line', source:'contexto', filter:['==', ['get','tipo'], 'perimetro'],
+      paint:{ 'line-color':'#1babe3', 'line-width':4 } });
+  }
+  mapa.addSource('lotes', { type:'geojson', data:dados });
+  mapa.addLayer({ id:'lotes-fill', type:'fill', source:'lotes', paint:{
+    'fill-color':['match', ['get','status'], 'vendido', CORES.vendido, 'reservado', CORES.reservado, CORES.disponivel],
+    'fill-opacity':['case', ['boolean', ['feature-state','sel'], false], 0.85, 0.45] } });
+  mapa.addLayer({ id:'lotes-borda', type:'line', source:'lotes', paint:{
+    'line-color':['case', ['boolean', ['feature-state','sel'], false], '#1babe3', '#ffffff'],
+    'line-width':['case', ['boolean', ['feature-state','sel'], false], 3, 0.8] } });
+  mapa.addLayer({ id:'lotes-num', type:'symbol', source:'lotes', minzoom:17,
+    layout:{ 'text-field':['to-string', ['get','numero']], 'text-size':11, 'text-font':['Open Sans Semibold'] },
+    paint:{ 'text-color':'#fff', 'text-halo-color':'#000', 'text-halo-width':1 } });
+  mapa.fitBounds(limites(dados.features), { padding:60, pitch:45, duration:0 });
+
+  mapa.on('click', 'lotes-fill', e => { pararPasseio(); abrirLote(e.features[0].id, false); });
+  mapa.on('mouseenter', 'lotes-fill', () => mapa.getCanvas().style.cursor = 'pointer');
+  mapa.on('mouseleave', 'lotes-fill', () => mapa.getCanvas().style.cursor = '');
+});
+
+let selId = null;
+function abrirLote(id, voar) {
+  const f = dados.features[id], p = f.properties;
+  if (selId !== null) mapa.setFeatureState({ source:'lotes', id:selId }, { sel:false });
+  selId = id; mapa.setFeatureState({ source:'lotes', id }, { sel:true });
+  const nome = p.quadra ? `Quadra ${p.quadra} · Lote ${p.numero}` : `Lote ${p.numero}`;
+  document.getElementById('c-titulo').textContent = nome;
+  document.getElementById('c-area').textContent = p.area ? `${p.area} m²` : '';
+  const s = document.getElementById('c-status');
+  s.textContent = NOMES[p.status]; s.style.background = CORES[p.status];
+  const w = document.getElementById('c-whats');
+  w.style.display = p.status === 'vendido' ? 'none' : 'block';
+  w.href = linkWhats(`Olá! Vi o mapa do Reserva da Mata e tenho interesse no ${nome}.`);
+  document.getElementById('card').style.display = 'block';
+  if (voar) mapa.flyTo({ center:centro(f), zoom:18.5, pitch:55, bearing:(mapa.getBearing() + 25) % 360, duration:2200, essential:true });
+}
+function fecharCard() {
+  document.getElementById('card').style.display = 'none';
+  if (selId !== null) mapa.setFeatureState({ source:'lotes', id:selId }, { sel:false });
+  selId = null;
+}
+
+// Passeio: voa pelos lotes disponíveis, um a um
+let passeio = null, fila = [], pos = 0;
+function alternarPasseio() { passeio ? pararPasseio() : iniciarPasseio(); }
+function iniciarPasseio() {
+  fila = dados.features.filter(f => f.properties.status !== 'vendido').map(f => f.id);
+  if (!fila.length) return;
+  document.getElementById('b-passeio').textContent = '■ Parar passeio';
+  const passo = () => { abrirLote(fila[pos % fila.length], true); pos++; };
+  passo(); passeio = setInterval(passo, 4000);
+}
+function pararPasseio() {
+  clearInterval(passeio); passeio = null;
+  document.getElementById('b-passeio').textContent = '▶ Passeio pelos lotes';
+}
+</script>
+</body>
+</html>
