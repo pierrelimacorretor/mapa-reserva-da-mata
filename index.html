@@ -60,10 +60,22 @@
   .pino-lazer { display:flex; align-items:center; gap:6px; cursor:pointer; }
   .pino-lazer .num { width:26px; height:26px; flex:none; border-radius:50%; background:#5b2b26; color:#fff; border:2px solid #fff;
     font:700 12px Montserrat, sans-serif; display:flex; align-items:center; justify-content:center; box-shadow:0 2px 6px #0007; }
-  .pino-lazer .etq { display:none; background:rgba(22,32,24,.88); color:#fff; padding:5px 11px; border-radius:14px;
-    font:600 12px Figtree, sans-serif; white-space:nowrap; box-shadow:0 2px 8px #0006; }
-  .pino-lazer.destaque .etq, .zoom-perto .pino-lazer .etq { display:block; }
-  .pino-lazer:hover .etq { display:block; background:#1babe3; }
+  .pino-lazer .etq { display:none; align-items:center; gap:7px; background:rgba(22,32,24,.9); color:#fff; padding:3px 11px 3px 3px; border-radius:22px;
+    font:600 12px Figtree, sans-serif; white-space:nowrap; box-shadow:0 2px 8px #0006; line-height:1.15; }
+  .pino-lazer .etq img { width:36px; height:36px; border-radius:50%; object-fit:cover; border:2px solid #fff; flex:none; }
+  .pino-lazer .etq small { display:block; font-size:10px; color:#8fd6f2; font-weight:600; }
+  .pino-lazer .etq.sem-foto { padding-left:11px; }
+  .pino-lazer.destaque .etq, .zoom-perto .pino-lazer .etq { display:flex; }
+  .pino-lazer:hover .etq { display:flex; background:#1babe3; } .pino-lazer:hover .etq small { color:#fff; }
+  .foto-lazer { position:fixed; inset:0; z-index:30; background:rgba(8,14,10,.92); display:none; flex-direction:column; align-items:center; justify-content:center; padding:16px; }
+  .foto-lazer.aberta { display:flex; }
+  .foto-lazer img { max-width:min(960px, 100%); max-height:68vh; border-radius:14px; box-shadow:0 10px 40px #000a; object-fit:contain; }
+  .foto-lazer h2 { color:#fff; font:700 20px Montserrat, sans-serif; margin:14px 0 2px; text-align:center; }
+  .foto-lazer p { color:#cfe; font-size:13px; margin-bottom:12px; opacity:.85; text-align:center; }
+  .foto-lazer .fl-nav { display:flex; gap:10px; align-items:center; flex-wrap:wrap; justify-content:center; }
+  .foto-lazer .fl-nav button { background:#ffffff22; color:#fff; border:0; border-radius:24px; padding:11px 16px; font:600 14px Figtree, sans-serif; cursor:pointer; }
+  .foto-lazer .fl-nav .btn-whats { margin:0; width:auto; }
+  .foto-lazer .fl-fechar { position:absolute; top:12px; right:16px; background:none; border:0; color:#fff; font-size:34px; cursor:pointer; }
   @media (max-width:600px) { .botoes { gap:6px; } .botoes .btn { padding:11px 13px; font-size:13px; } .legenda { bottom:140px; } .card { right:12px; left:12px; width:auto; bottom:80px; } }
 </style>
 </head>
@@ -116,6 +128,18 @@
   <a class="btn btn-escuro" id="b-whats" target="_blank" rel="noopener" style="text-decoration:none">Falar com a F5</a>
 </div>
 
+<div class="foto-lazer" id="foto-lazer" onclick="if(event.target===this)fecharFoto()">
+  <button class="fl-fechar" onclick="fecharFoto()" aria-label="Fechar">×</button>
+  <img id="fl-img" alt="">
+  <h2 id="fl-nome"></h2>
+  <p id="fl-sub"></p>
+  <div class="fl-nav">
+    <button onclick="passarFoto(-1)">‹ Anterior</button>
+    <a class="btn btn-whats" id="fl-whats" target="_blank" rel="noopener">Quero conhecer</a>
+    <button onclick="passarFoto(1)">Próxima ›</button>
+  </div>
+</div>
+
 <div class="painel" id="painel">
   <button class="fechar" onclick="fecharLazer()">×</button>
   <h3>Área de lazer</h3>
@@ -127,8 +151,8 @@
 <div class="rodape">F5 Imóveis · CRECI J-5434 · (63) 98460-6653</div>
 
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
-<script src="lotes.js?v=20261207c"></script>
-<script src="lazer.js?v=20261207c"></script>
+<script src="lotes.js?v=20261207d"></script>
+<script src="lazer.js?v=20261207d"></script>
 <script>
 const WHATS = '5563984606653';
 const CORES = { disponivel:'#2ecc71', reservado:'#f1c40f', vendido:'#e74c3c' };
@@ -184,8 +208,10 @@ mapa.on('load', () => {
     window.pinosLazer = LAZER_PONTOS.features.map(f => {
       const p = f.properties, el = document.createElement('div');
       el.className = 'pino-lazer' + (DESTAQUES.includes(p.numero) ? ' destaque' : '');
-      el.innerHTML = '<span class="num">' + p.numero + '</span><span class="etq">' + p.nome + '</span>';
-      el.addEventListener('click', ev => { ev.stopPropagation(); pararPasseio(); pararCaminhada(); irLazer(p.nome, f.geometry.coordinates); });
+      const it = (typeof LAZER_LISTA !== 'undefined' ? LAZER_LISTA : []).find(i => i.numero === p.numero) || {};
+      el.innerHTML = '<span class="num">' + p.numero + '</span><span class="etq' + (it.foto ? '' : ' sem-foto') + '">' +
+        (it.foto ? '<img src="' + it.foto + '" alt="" loading="lazy">' : '') + '<span>' + p.nome + (it.foto ? '<small>ver foto</small>' : '') + '</span></span>';
+      el.addEventListener('click', ev => { ev.stopPropagation(); pararPasseio(); pararCaminhada(); irLazer(p.nome, f.geometry.coordinates); if (it.foto) abrirFoto(p.numero); });
       return new maplibregl.Marker({ element:el, anchor:'left', offset:[-14, 0] }).setLngLat(f.geometry.coordinates).addTo(mapa);
     });
     const ajustarEtiquetas = () => document.body.classList.toggle('zoom-perto', mapa.getZoom() >= 18);
@@ -228,7 +254,7 @@ const ul = document.getElementById('lista-lazer');
 LISTA.forEach(i => { const li = document.createElement('li');
   if (i.foto) { const im = document.createElement('img'); im.src = i.foto; im.loading = 'lazy'; im.alt = ''; li.appendChild(im); li.classList.add('com-foto'); }
   li.appendChild(document.createTextNode(i.numero + ". " + i.nome));
-  li.onclick = () => { pararPasseio(); fecharLazer();irLazer(i.nome, i.ponto); }; ul.appendChild(li); });
+  li.onclick = () => { pararPasseio(); fecharLazer(); irLazer(i.nome, i.ponto); if (i.foto) abrirFoto(i.numero); }; ul.appendChild(li); });
 function abrirLazer() { fecharCard(); document.getElementById('painel').style.display = 'block'; }
 function fecharLazer() { document.getElementById('painel').style.display = 'none'; }
 function irLazer(nome, ponto) {
@@ -244,6 +270,17 @@ function irLazer(nome, ponto) {
   document.getElementById('card').style.display = 'block';
   mapa.flyTo({ center:ponto, zoom:17.6, pitch:55, bearing:(mapa.getBearing() + 10) % 360, duration:2400, essential:true });
 }
+// Foto do lazer em tela cheia (com anterior/próxima)
+const COM_FOTO = LISTA.filter(i => i.foto); let fotoPos = 0;
+function abrirFoto(numero) { const k = COM_FOTO.findIndex(i => i.numero === numero); if (k < 0) return; fotoPos = k; mostrarFoto(); document.getElementById('foto-lazer').classList.add('aberta'); }
+function mostrarFoto() { const i = COM_FOTO[fotoPos];
+  document.getElementById('fl-img').src = i.foto; document.getElementById('fl-nome').textContent = i.nome;
+  document.getElementById('fl-sub').textContent = 'Item ' + i.numero + ' da área de lazer · Reserva da Mata';
+  document.getElementById('fl-whats').href = linkWhats('Olá! Vi o mapa do Reserva da Mata e quero saber mais sobre o lazer (' + i.nome + ').'); }
+function passarFoto(d) { fotoPos = (fotoPos + d + COM_FOTO.length) % COM_FOTO.length; mostrarFoto(); const i = COM_FOTO[fotoPos]; irLazer(i.nome, i.ponto); }
+function fecharFoto() { document.getElementById('foto-lazer').classList.remove('aberta'); }
+document.addEventListener('keydown', e => { if (!document.getElementById('foto-lazer').classList.contains('aberta')) return;
+  if (e.key === 'Escape') fecharFoto(); if (e.key === 'ArrowRight') passarFoto(1); if (e.key === 'ArrowLeft') passarFoto(-1); });
 const textoWhatsLote = () => { document.getElementById('c-whats').textContent = 'Tenho interesse neste lote'; };
 
 // Passeio: primeiro a área de lazer, depois os lotes disponíveis
